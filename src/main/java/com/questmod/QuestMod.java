@@ -15,5 +15,6 @@ public class QuestMod {
         MinecraftForge.EVENT_BUS.addListener(QuestEvents::onFish);
         MinecraftForge.EVENT_BUS.addListener(QuestEvents::onBreed);
         MinecraftForge.EVENT_BUS.addListener(QuestEvents::onCommands);
+        MinecraftForge.EVENT_BUS.addListener(QuestEvents::onClone);
     }
 }

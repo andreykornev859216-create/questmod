@@ -14,7 +14,6 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.CropBlock;
@@ -23,6 +22,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.BabyEntitySpawnEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.ItemFishedEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.level.BlockEvent;
 
 public final class QuestEvents {
@@ -34,15 +34,23 @@ public final class QuestEvents {
 
     // ---------- сохранение ----------
 
-    /** Данные под PERSISTED_NBT_TAG не пропадают после смерти. */
+    private static final String SAVE_KEY = "questmod";
+
     private static CompoundTag data(ServerPlayer player, Zone zone) {
         CompoundTag root = player.getPersistentData();
-        CompoundTag kept = root.getCompound(Player.PERSISTED_NBT_TAG);
-        root.put(Player.PERSISTED_NBT_TAG, kept);
-        String key = "questmod_" + zone.name();
-        CompoundTag tag = kept.getCompound(key);
-        kept.put(key, tag);
+        CompoundTag kept = root.getCompound(SAVE_KEY);
+        root.put(SAVE_KEY, kept);
+        CompoundTag tag = kept.getCompound(zone.name());
+        kept.put(zone.name(), tag);
         return tag;
+    }
+
+    /** Переносит задания на нового персонажа после смерти или выхода из Энда. */
+    public static void onClone(PlayerEvent.Clone event) {
+        CompoundTag old = event.getOriginal().getPersistentData();
+        if (old.contains(SAVE_KEY)) {
+            event.getEntity().getPersistentData().put(SAVE_KEY, old.getCompound(SAVE_KEY).copy());
+        }
     }
 
     private static Quest find(String id) {
