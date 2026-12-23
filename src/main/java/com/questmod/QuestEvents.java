@@ -1,14 +1,19 @@
 package com.questmod;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.BossEvent;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -32,7 +37,51 @@ public final class QuestEvents {
     // Список очищается после перезапуска игры.
     private static final Set<GlobalPos> PLACED = new HashSet<>();
 
+    // Полоса вверху экрана, своя у каждого игрока
+    private static final Map<UUID, ServerBossEvent> BARS = new HashMap<>();
+
     private QuestEvents() {}
+
+    // ---------- полоса с заданием ----------
+
+    private static void showBar(ServerPlayer player, Component text, float filled,
+                                BossEvent.BossBarColor color, BossEvent.BossBarOverlay overlay) {
+        ServerBossEvent bar = BARS.computeIfAbsent(player.getUUID(),
+                id -> new ServerBossEvent(text, color, overlay));
+        bar.setName(text);
+        bar.setColor(color);
+        bar.setOverlay(overlay);
+        bar.setProgress(Math.max(0.0F, Math.min(1.0F, filled)));
+        bar.addPlayer(player);
+    }
+
+    private static void hideBar(UUID id) {
+        ServerBossEvent bar = BARS.remove(id);
+        if (bar != null) bar.removeAllPlayers();
+    }
+
+    public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        hideBar(event.getEntity().getUUID());
+    }
+
+    private static BossEvent.BossBarColor color(Zone zone) {
+        return switch (zone) {
+            case SURFACE -> BossEvent.BossBarColor.GREEN;
+            case MINE -> BossEvent.BossBarColor.YELLOW;
+            case NETHER -> BossEvent.BossBarColor.RED;
+            case END -> BossEvent.BossBarColor.PURPLE;
+        };
+    }
+
+    private static Component title(ServerPlayer player, Zone zone, Quest quest, int progress, int seconds) {
+        String stars = "★".repeat(level(player)) + "☆".repeat(3 - level(player));
+        return Component.literal(stars + " ").withStyle(ChatFormatting.GOLD)
+                .append(Component.literal(zone.title + ": ").withStyle(ChatFormatting.AQUA))
+                .append(Component.literal(quest.text() + " ").withStyle(ChatFormatting.WHITE))
+                .append(Component.literal(progress + "/" + quest.goal()).withStyle(ChatFormatting.GREEN))
+                .append(Component.literal(String.format("  ⌛ %d:%02d", seconds / 60, seconds % 60))
+                        .withStyle(seconds <= 60 ? ChatFormatting.RED : ChatFormatting.GRAY));
+    }
 
     // ---------- сохранение ----------
 
@@ -56,6 +105,7 @@ public final class QuestEvents {
 
     /** Переносит задания на нового персонажа после смерти или выхода из Энда. */
     public static void onClone(PlayerEvent.Clone event) {
+        hideBar(event.getOriginal().getUUID());
         CompoundTag old = event.getOriginal().getPersistentData();
         if (old.contains(SAVE_KEY)) {
             event.getEntity().getPersistentData().put(SAVE_KEY, old.getCompound(SAVE_KEY).copy());
@@ -180,14 +230,20 @@ public final class QuestEvents {
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         if (!(event.player instanceof ServerPlayer player)) return;
-        if (player.tickCount % 20 != 0 || !survival(player)) return;
+        if (player.tickCount % 20 != 0) return;
+        if (!survival(player)) {
+            hideBar(player.getUUID());
+            return;
+        }
 
         int played = stats(player).getInt("played");
         if (played < START_DELAY) {
             stats(player).putInt("played", played + 1);
             int left = START_DELAY - played - 1;
-            player.displayClientMessage(Component.literal(String.format(
-                    "Задания начнутся через %d:%02d", left / 60, left % 60)), true);
+            showBar(player, Component.literal(String.format("⌛ Задания начнутся через %d:%02d",
+                    left / 60, left % 60)).withStyle(ChatFormatting.AQUA),
+                    (played + 1) / (float) START_DELAY,
+                    BossEvent.BossBarColor.BLUE, BossEvent.BossBarOverlay.PROGRESS);
             return;
         }
         updateLevel(player);
@@ -203,9 +259,9 @@ public final class QuestEvents {
             assign(player, zone, quest.id());
             return;
         }
-        player.displayClientMessage(Component.literal(String.format("%s: %s %d/%d | %d:%02d",
-                zone.title, quest.text(), tag.getInt("progress"), quest.goal(),
-                seconds / 60, seconds % 60)), true);
+        int progress = tag.getInt("progress");
+        showBar(player, title(player, zone, quest, progress, seconds),
+                progress / (float) quest.goal(), color(zone), BossEvent.BossBarOverlay.NOTCHED_10);
     }
 
     // ---------- прогресс ----------
