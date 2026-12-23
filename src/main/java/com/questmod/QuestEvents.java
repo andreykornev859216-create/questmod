@@ -14,6 +14,8 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.CropBlock;
@@ -35,6 +37,13 @@ public final class QuestEvents {
     // ---------- сохранение ----------
 
     private static final String SAVE_KEY = "questmod";
+    private static final int START_DELAY = 5 * 60; // первые 5 минут без заданий
+
+    private static final Set<Item> IRON_TOOLS = Set.of(
+            Items.IRON_PICKAXE, Items.IRON_SWORD, Items.IRON_AXE);
+    private static final Set<Item> DIAMOND_TOOLS = Set.of(
+            Items.DIAMOND_PICKAXE, Items.DIAMOND_SWORD, Items.DIAMOND_AXE,
+            Items.NETHERITE_PICKAXE, Items.NETHERITE_SWORD, Items.NETHERITE_AXE);
 
     private static CompoundTag data(ServerPlayer player, Zone zone) {
         CompoundTag root = player.getPersistentData();
@@ -53,6 +62,38 @@ public final class QuestEvents {
         }
     }
 
+    /** Общий прогресс игрока: время, уровень, сколько заданий выполнено. */
+    private static CompoundTag stats(ServerPlayer player) {
+        CompoundTag root = player.getPersistentData();
+        CompoundTag kept = root.getCompound(SAVE_KEY);
+        root.put(SAVE_KEY, kept);
+        return kept;
+    }
+
+    private static int level(ServerPlayer player) {
+        return Math.max(1, stats(player).getInt("level"));
+    }
+
+    private static String levelName(int level) {
+        return level == 3 ? "алмазный" : level == 2 ? "железный" : "начальный";
+    }
+
+    /** Уровень по лучшему инструменту. Один раз достигнутый уровень не понижается. */
+    private static void updateLevel(ServerPlayer player) {
+        int found = 1;
+        Inventory inventory = player.getInventory();
+        for (int i = 0; i < inventory.getContainerSize(); i++) {
+            Item item = inventory.getItem(i).getItem();
+            if (DIAMOND_TOOLS.contains(item)) found = 3;
+            else if (IRON_TOOLS.contains(item)) found = Math.max(found, 2);
+        }
+        if (found > level(player)) {
+            stats(player).putInt("level", found);
+            player.sendSystemMessage(Component.literal("Новый уровень: " + levelName(found)
+                    + "! Задания стали сложнее.").withStyle(ChatFormatting.AQUA));
+        }
+    }
+
     private static Quest find(String id) {
         for (Quest q : Quests.ALL) {
             if (q.id().equals(id)) return q;
@@ -65,7 +106,7 @@ public final class QuestEvents {
         CompoundTag tag = data(player, zone);
         Quest quest = find(tag.getString("id"));
         boolean peaceful = player.level().getDifficulty() == Difficulty.PEACEFUL;
-        if (quest != null && !(peaceful && isMonsterQuest(quest))) return quest;
+        if (quest != null && quest.level() == level(player) && !(peaceful && isMonsterQuest(quest))) return quest;
         return assign(player, zone, tag.getString("id"));
     }
 
@@ -76,10 +117,14 @@ public final class QuestEvents {
 
     private static Quest assign(ServerPlayer player, Zone zone, String previous) {
         boolean peaceful = player.level().getDifficulty() == Difficulty.PEACEFUL;
-        List<Quest> pool = Quests.ALL.stream()
-                .filter(q -> q.zone() == zone && !q.id().equals(previous))
+        int level = level(player);
+        List<Quest> suitable = Quests.ALL.stream()
+                .filter(q -> q.zone() == zone && q.level() == level)
                 .filter(q -> !(peaceful && isMonsterQuest(q)))
                 .toList();
+        List<Quest> fresh = suitable.stream().filter(q -> !q.id().equals(previous)).toList();
+        // Если подходящее задание всего одно, повторяем его
+        List<Quest> pool = fresh.isEmpty() ? suitable : fresh;
         Quest quest = pool.get(player.getRandom().nextInt(pool.size()));
         CompoundTag tag = data(player, zone);
         tag.putString("id", quest.id());
@@ -94,6 +139,7 @@ public final class QuestEvents {
     // ---------- награда и наказание ----------
 
     private static void reward(ServerPlayer player) {
+        stats(player).putInt("done", stats(player).getInt("done") + 1);
         boolean pork = player.getRandom().nextBoolean();
         ItemStack stack = pork ? new ItemStack(Items.COOKED_PORKCHOP, 2) : new ItemStack(Items.POPPY, 6);
         player.getInventory().add(stack);
@@ -103,6 +149,7 @@ public final class QuestEvents {
     }
 
     private static void punish(ServerPlayer player) {
+        stats(player).putInt("failed", stats(player).getInt("failed") + 1);
         int ticks = 60 * 20; // 60 секунд
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, ticks, 0));
         player.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, ticks, 0));
@@ -111,6 +158,10 @@ public final class QuestEvents {
     }
 
     private static boolean plays(ServerPlayer player) {
+        return survival(player) && stats(player).getInt("played") >= START_DELAY;
+    }
+
+    private static boolean survival(ServerPlayer player) {
         return !player.isCreative() && !player.isSpectator() && player.isAlive();
     }
 
@@ -129,7 +180,17 @@ public final class QuestEvents {
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         if (!(event.player instanceof ServerPlayer player)) return;
-        if (player.tickCount % 20 != 0 || !plays(player)) return;
+        if (player.tickCount % 20 != 0 || !survival(player)) return;
+
+        int played = stats(player).getInt("played");
+        if (played < START_DELAY) {
+            stats(player).putInt("played", played + 1);
+            int left = START_DELAY - played - 1;
+            player.displayClientMessage(Component.literal(String.format(
+                    "Задания начнутся через %d:%02d", left / 60, left % 60)), true);
+            return;
+        }
+        updateLevel(player);
 
         // Время идёт только у задания той зоны, где игрок находится
         Zone zone = Zone.of(player);
@@ -193,6 +254,13 @@ public final class QuestEvents {
     public static void onCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("quest").executes(context -> {
             ServerPlayer player = context.getSource().getPlayerOrException();
+            int played = stats(player).getInt("played");
+            if (played < START_DELAY) {
+                int left = START_DELAY - played;
+                player.sendSystemMessage(Component.literal(String.format(
+                        "Задания начнутся через %d:%02d", left / 60, left % 60)));
+                return 1;
+            }
             Zone zone = Zone.of(player);
             Quest quest = current(player, zone);
             CompoundTag tag = data(player, zone);
@@ -200,6 +268,9 @@ public final class QuestEvents {
             player.sendSystemMessage(Component.literal(zone.title + ": " + quest.text() + " "
                     + tag.getInt("progress") + "/" + quest.goal() + ", осталось "
                     + (seconds / 60) + " мин. " + (seconds % 60) + " сек."));
+            player.sendSystemMessage(Component.literal("Уровень: " + levelName(level(player))
+                    + ". Выполнено: " + stats(player).getInt("done")
+                    + ", провалено: " + stats(player).getInt("failed")));
             return 1;
         }));
     }
