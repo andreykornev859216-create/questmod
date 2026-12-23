@@ -88,6 +88,8 @@ public final class QuestEvents {
     private static final String SAVE_KEY = "questmod";
     private static final int START_DELAY = 5 * 60; // первые 5 минут без заданий
 
+    private static final int BREAK_TIME = 2 * 60; // перерыв между заданиями
+
     private static final Set<Item> IRON_TOOLS = Set.of(
             Items.IRON_PICKAXE, Items.IRON_SWORD, Items.IRON_AXE);
     private static final Set<Item> DIAMOND_TOOLS = Set.of(
@@ -157,7 +159,8 @@ public final class QuestEvents {
         Quest quest = find(tag.getString("id"));
         boolean peaceful = player.level().getDifficulty() == Difficulty.PEACEFUL;
         if (quest != null && quest.level() == level(player) && !(peaceful && isMonsterQuest(quest))) return quest;
-        return assign(player, zone, tag.getString("id"));
+        String id = tag.getString("id");
+        return assign(player, zone, id.isEmpty() ? tag.getString("last") : id);
     }
 
     private static boolean isMonsterQuest(Quest q) {
@@ -207,8 +210,17 @@ public final class QuestEvents {
                 .withStyle(ChatFormatting.RED));
     }
 
+    /** Закрывает задание и начинает перерыв. Новое выдастся после него. */
+    private static void startBreak(ServerPlayer player, Quest quest) {
+        CompoundTag tag = data(player, quest.zone());
+        tag.putString("last", quest.id());
+        tag.remove("id");
+        stats(player).putInt("pause", BREAK_TIME);
+    }
+
     private static boolean plays(ServerPlayer player) {
-        return survival(player) && stats(player).getInt("played") >= START_DELAY;
+        return survival(player) && stats(player).getInt("played") >= START_DELAY
+                && stats(player).getInt("pause") <= 0;
     }
 
     private static boolean survival(ServerPlayer player) {
@@ -221,7 +233,7 @@ public final class QuestEvents {
         tag.putInt("progress", progress);
         if (progress >= quest.goal()) {
             reward(player);
-            assign(player, quest.zone(), quest.id());
+            startBreak(player, quest);
         }
     }
 
@@ -248,6 +260,16 @@ public final class QuestEvents {
         }
         updateLevel(player);
 
+        int pause = stats(player).getInt("pause");
+        if (pause > 0) {
+            stats(player).putInt("pause", pause - 1);
+            showBar(player, Component.literal(String.format("Перерыв: следующее задание через %d:%02d",
+                    pause / 60, pause % 60)).withStyle(ChatFormatting.AQUA),
+                    pause / (float) BREAK_TIME,
+                    BossEvent.BossBarColor.WHITE, BossEvent.BossBarOverlay.PROGRESS);
+            return;
+        }
+
         // Время идёт только у задания той зоны, где игрок находится
         Zone zone = Zone.of(player);
         Quest quest = current(player, zone);
@@ -256,7 +278,7 @@ public final class QuestEvents {
         tag.putInt("seconds", seconds);
         if (seconds <= 0) {
             punish(player);
-            assign(player, zone, quest.id());
+            startBreak(player, quest);
             return;
         }
         int progress = tag.getInt("progress");
@@ -315,6 +337,14 @@ public final class QuestEvents {
                 int left = START_DELAY - played;
                 player.sendSystemMessage(Component.literal(String.format(
                         "Задания начнутся через %d:%02d", left / 60, left % 60)));
+                return 1;
+            }
+            int pause = stats(player).getInt("pause");
+            if (pause > 0) {
+                player.sendSystemMessage(Component.literal(String.format(
+                        "Перерыв: следующее задание через %d:%02d. Выполнено: %d, провалено: %d",
+                        pause / 60, pause % 60, stats(player).getInt("done"),
+                        stats(player).getInt("failed"))));
                 return 1;
             }
             Zone zone = Zone.of(player);
