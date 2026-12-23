@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.Holder;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -15,10 +16,13 @@ import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -89,6 +93,8 @@ public final class QuestEvents {
     private static final int START_DELAY = 5 * 60; // первые 5 минут без заданий
 
     private static final int BREAK_TIME = 2 * 60; // перерыв между заданиями
+
+    private static final int MAX_STRIKES = 10; // после стольких провалов остаётся полсердца
 
     private static final Set<Item> IRON_TOOLS = Set.of(
             Items.IRON_PICKAXE, Items.IRON_SWORD, Items.IRON_AXE);
@@ -191,23 +197,126 @@ public final class QuestEvents {
 
     // ---------- награда и наказание ----------
 
+    private record Prize(Item item, int count, String text, int level) {}
+
+    private static final List<Prize> PRIZES = List.of(
+            new Prize(Items.COOKED_PORKCHOP, 2, "2 жареные свинины", 1),
+            new Prize(Items.POPPY, 6, "6 маков", 1),
+            new Prize(Items.BREAD, 4, "4 хлеба", 1),
+            new Prize(Items.APPLE, 5, "5 яблок", 1),
+            new Prize(Items.TORCH, 24, "24 факела", 1),
+            new Prize(Items.ARROW, 16, "16 стрел", 1),
+            new Prize(Items.COOKED_BEEF, 4, "4 стейка", 2),
+            new Prize(Items.IRON_INGOT, 4, "4 железных слитка", 2),
+            new Prize(Items.EMERALD, 5, "5 изумрудов", 2),
+            new Prize(Items.GOLDEN_CARROT, 6, "6 золотых морковок", 2),
+            new Prize(Items.EXPERIENCE_BOTTLE, 8, "8 пузырьков опыта", 2),
+            new Prize(Items.DIAMOND, 2, "2 алмаза", 3),
+            new Prize(Items.GOLDEN_APPLE, 2, "2 золотых яблока", 3),
+            new Prize(Items.ENDER_PEARL, 4, "4 эндер-жемчуга", 3));
+
     private static void reward(ServerPlayer player) {
         stats(player).putInt("done", stats(player).getInt("done") + 1);
-        boolean pork = player.getRandom().nextBoolean();
-        ItemStack stack = pork ? new ItemStack(Items.COOKED_PORKCHOP, 2) : new ItemStack(Items.POPPY, 6);
+        int level = level(player);
+        List<Prize> pool = PRIZES.stream().filter(p -> p.level() <= level).toList();
+        Prize prize = pool.get(player.getRandom().nextInt(pool.size()));
+        ItemStack stack = new ItemStack(prize.item(), prize.count());
         player.getInventory().add(stack);
         if (!stack.isEmpty()) player.drop(stack, false);
-        player.sendSystemMessage(Component.literal("Задание выполнено! Приз: "
-                + (pork ? "2 жареные свинины" : "6 маков")).withStyle(ChatFormatting.GREEN));
+        player.sendSystemMessage(Component.literal("Задание выполнено! Приз: " + prize.text())
+                .withStyle(ChatFormatting.GREEN));
+        heal(player);
     }
 
     private static void punish(ServerPlayer player) {
         stats(player).putInt("failed", stats(player).getInt("failed") + 1);
         int ticks = 60 * 20; // 60 секунд
-        player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, ticks, 0));
-        player.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, ticks, 0));
-        player.sendSystemMessage(Component.literal("Задание провалено! Замедление и усталость на 1 минуту.")
+        String text;
+        switch (player.getRandom().nextInt(6)) {
+            case 0 -> {
+                effect(player, MobEffects.MOVEMENT_SLOWDOWN, ticks);
+                effect(player, MobEffects.DIG_SLOWDOWN, ticks);
+                text = "замедление и усталость";
+            }
+            case 1 -> {
+                effect(player, MobEffects.WEAKNESS, ticks);
+                text = "слабость";
+            }
+            case 2 -> {
+                effect(player, MobEffects.HUNGER, ticks / 2);
+                text = "голод";
+            }
+            case 3 -> {
+                effect(player, MobEffects.CONFUSION, ticks / 3);
+                text = "тошнота";
+            }
+            case 4 -> {
+                effect(player, MobEffects.BLINDNESS, ticks / 3);
+                text = "слепота";
+            }
+            default -> {
+                effect(player, MobEffects.POISON, ticks / 6);
+                text = "отравление";
+            }
+        }
+        player.sendSystemMessage(Component.literal("Задание провалено! Наказание: " + text + ".")
                 .withStyle(ChatFormatting.RED));
+        strike(player);
+    }
+
+    private static void effect(ServerPlayer player, Holder<MobEffect> type, int ticks) {
+        player.addEffect(new MobEffectInstance(type, ticks, 0));
+    }
+
+    // ---------- сердца ----------
+    // curse: 0 - всё в порядке, 1 - полсердца, 2 - пять сердец
+
+    private static void strike(ServerPlayer player) {
+        CompoundTag stats = stats(player);
+        if (stats.getInt("curse") == 1) return;
+        int strikes = stats.getInt("strikes") + 1;
+        if (strikes >= MAX_STRIKES) {
+            stats.putInt("strikes", 0);
+            stats.putInt("curse", 1);
+            applyHealth(player);
+            player.sendSystemMessage(Component.literal(
+                    "Провалено 10 заданий! У вас осталось полсердца. Выполните задание, чтобы вернуть 5 сердец.")
+                    .withStyle(ChatFormatting.DARK_RED));
+        } else {
+            stats.putInt("strikes", strikes);
+            player.sendSystemMessage(Component.literal("Провалов: " + strikes + " из " + MAX_STRIKES)
+                    .withStyle(ChatFormatting.GRAY));
+        }
+    }
+
+    /** Выполненное задание возвращает сначала 5 сердец, следующее - все 10. */
+    private static void heal(ServerPlayer player) {
+        CompoundTag stats = stats(player);
+        int curse = stats.getInt("curse");
+        if (curse == 1) {
+            stats.putInt("curse", 2);
+            applyHealth(player);
+            player.setHealth(10.0F);
+            player.sendSystemMessage(Component.literal(
+                    "Вам вернули 5 сердец! Ещё одно задание вернёт все 10.").withStyle(ChatFormatting.GREEN));
+        } else if (curse == 2) {
+            stats.putInt("curse", 0);
+            AttributeInstance health = player.getAttribute(Attributes.MAX_HEALTH);
+            if (health != null) health.setBaseValue(20.0);
+            player.setHealth(20.0F);
+            player.sendSystemMessage(Component.literal("Все сердца вернулись!")
+                    .withStyle(ChatFormatting.GREEN));
+        }
+    }
+
+    /** Вызывается постоянно, чтобы наказание не пропадало после смерти. */
+    private static void applyHealth(ServerPlayer player) {
+        int curse = stats(player).getInt("curse");
+        AttributeInstance health = player.getAttribute(Attributes.MAX_HEALTH);
+        if (curse == 0 || health == null) return;
+        float max = curse == 1 ? 1.0F : 10.0F;
+        health.setBaseValue(max);
+        if (player.getHealth() > max) player.setHealth(max);
     }
 
     /** Закрывает задание и начинает перерыв. Новое выдастся после него. */
@@ -259,6 +368,7 @@ public final class QuestEvents {
             return;
         }
         updateLevel(player);
+        applyHealth(player);
 
         int pause = stats(player).getInt("pause");
         if (pause > 0) {
@@ -342,9 +452,10 @@ public final class QuestEvents {
             int pause = stats(player).getInt("pause");
             if (pause > 0) {
                 player.sendSystemMessage(Component.literal(String.format(
-                        "Перерыв: следующее задание через %d:%02d. Выполнено: %d, провалено: %d",
+                        "Перерыв: следующее задание через %d:%02d. Выполнено: %d, провалено: %d, до потери сердец: %d",
                         pause / 60, pause % 60, stats(player).getInt("done"),
-                        stats(player).getInt("failed"))));
+                        stats(player).getInt("failed"),
+                        MAX_STRIKES - stats(player).getInt("strikes"))));
                 return 1;
             }
             Zone zone = Zone.of(player);
@@ -356,7 +467,8 @@ public final class QuestEvents {
                     + (seconds / 60) + " мин. " + (seconds % 60) + " сек."));
             player.sendSystemMessage(Component.literal("Уровень: " + levelName(level(player))
                     + ". Выполнено: " + stats(player).getInt("done")
-                    + ", провалено: " + stats(player).getInt("failed")));
+                    + ", провалено: " + stats(player).getInt("failed")
+                    + ", до потери сердец: " + (MAX_STRIKES - stats(player).getInt("strikes"))));
             return 1;
         }));
     }

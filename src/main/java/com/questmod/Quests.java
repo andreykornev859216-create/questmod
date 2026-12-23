@@ -82,7 +82,36 @@ public final class Quests {
         // ЭНД, уровень 3
         Quest.mine("e3_chorus", Zone.END, 3, "Сломай стебли хоруса", 32, 25, s -> s.is(Blocks.CHORUS_PLANT)),
         Quest.kill("e3_enderman", Zone.END, 3, "Убей эндерменов", 14, 20, EntityType.ENDERMAN),
-        Quest.kill("e3_shulker", Zone.END, 3, "Убей шалкеров", 4, 30, EntityType.SHULKER)
+        Quest.kill("e3_shulker", Zone.END, 3, "Убей шалкеров", 4, 30, EntityType.SHULKER),
+
+        // ДОПОЛНИТЕЛЬНЫЕ ЗАДАНИЯ
+        Quest.kill("x1_chicken", Zone.SURFACE, 1, "Убей куриц", 6, 10, EntityType.CHICKEN),
+        Quest.mine("x1_dirt", Zone.SURFACE, 1, "Накопай земли", 32, 8, s -> s.is(Blocks.DIRT)),
+        Quest.mine("x1_leaves", Zone.SURFACE, 1, "Сломай листву", 30, 8, s -> s.is(BlockTags.LEAVES)),
+        Quest.mine("x1_flowers", Zone.SURFACE, 1, "Собери маленькие цветы", 8, 12, s -> s.is(BlockTags.SMALL_FLOWERS)),
+        Quest.mine("x2_gravel", Zone.SURFACE, 2, "Накопай гравия", 32, 12, s -> s.is(Blocks.GRAVEL)),
+        Quest.mine("x2_cane", Zone.SURFACE, 2, "Собери сахарный тростник", 16, 15, s -> s.is(Blocks.SUGAR_CANE)),
+        Quest.mine("x2_pumpkin", Zone.SURFACE, 2, "Собери тыквы", 6, 25, s -> s.is(Blocks.PUMPKIN)),
+        Quest.mine("x3_melon", Zone.SURFACE, 3, "Сломай арбузы", 8, 30, s -> s.is(Blocks.MELON)),
+        Quest.kill("x3_zombie", Zone.SURFACE, 3, "Убей зомби", 20, 25, EntityType.ZOMBIE),
+        Quest.kill("x3_skeleton", Zone.SURFACE, 3, "Убей скелетов", 15, 25, EntityType.SKELETON),
+        Quest.mine("x1_dripstone", Zone.MINE, 1, "Накопай камня", 32, 8, s -> s.is(Blocks.STONE)),
+        Quest.kill("x1_zombie", Zone.MINE, 1, "Убей зомби в пещерах", 3, 15, EntityType.ZOMBIE),
+        Quest.mine("x2_lapis", Zone.MINE, 2, "Добудь лазуритовую руду", 6, 20, s -> s.is(BlockTags.LAPIS_ORES)),
+        Quest.kill("x2_spider", Zone.MINE, 2, "Убей пауков в пещерах", 6, 18, EntityType.SPIDER),
+        Quest.kill("x2_skeleton", Zone.MINE, 2, "Убей скелетов в пещерах", 7, 18, EntityType.SKELETON),
+        Quest.mine("x3_gold", Zone.MINE, 3, "Добудь золотую руду", 16, 25, s -> s.is(BlockTags.GOLD_ORES)),
+        Quest.kill("x3_zombie_m", Zone.MINE, 3, "Убей зомби в пещерах", 18, 20, EntityType.ZOMBIE),
+        Quest.mine("x1_soul", Zone.NETHER, 1, "Накопай песка душ", 12, 15, s -> s.is(Blocks.SOUL_SAND)),
+        Quest.mine("x1_basalt", Zone.NETHER, 1, "Накопай базальта", 24, 12, s -> s.is(Blocks.BASALT)),
+        Quest.mine("x2_gold", Zone.NETHER, 2, "Добудь незерскую золотую руду", 16, 15, s -> s.is(Blocks.NETHER_GOLD_ORE)),
+        Quest.mine("x2_black", Zone.NETHER, 2, "Накопай чернита", 40, 15, s -> s.is(Blocks.BLACKSTONE)),
+        Quest.kill("x2_magma", Zone.NETHER, 2, "Убей магмовые кубы", 5, 20, EntityType.MAGMA_CUBE),
+        Quest.kill("x3_ghast", Zone.NETHER, 3, "Убей гастов", 2, 30, EntityType.GHAST),
+        Quest.kill("x3_piglin", Zone.NETHER, 3, "Убей зомби-пиглинов", 15, 20, EntityType.ZOMBIFIED_PIGLIN),
+        Quest.mine("x1_obsidian_e", Zone.END, 1, "Накопай эндерняка", 16, 10, s -> s.is(Blocks.END_STONE)),
+        Quest.mine("x2_chorus", Zone.END, 2, "Сломай стебли хоруса", 16, 20, s -> s.is(Blocks.CHORUS_PLANT)),
+        Quest.mine("x3_purpur", Zone.END, 3, "Добудь пурпурные блоки", 32, 30, s -> s.is(Blocks.PURPUR_BLOCK))
     );
 
     private Quests() {}
