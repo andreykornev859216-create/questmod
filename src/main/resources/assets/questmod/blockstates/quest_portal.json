@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "questmod:block/quest_portal_ns"
+    },
+    "axis=z": {
+      "model": "questmod:block/quest_portal_ew"
+    }
+  }
+}

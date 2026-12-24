@@ -52,7 +52,9 @@ public final class QuestEvents {
                                 BossEvent.BossBarColor color, BossEvent.BossBarOverlay overlay) {
         ServerBossEvent bar = BARS.computeIfAbsent(player.getUUID(),
                 id -> new ServerBossEvent(text, color, overlay));
-        bar.setName(text);
+        bar.setName(Component.literal("❄ ").withStyle(ChatFormatting.WHITE)
+                .append(text)
+                .append(Component.literal(" ❄").withStyle(ChatFormatting.WHITE)));
         bar.setColor(color);
         bar.setOverlay(overlay);
         bar.setProgress(Math.max(0.0F, Math.min(1.0F, filled)));
@@ -74,6 +76,7 @@ public final class QuestEvents {
             case MINE -> BossEvent.BossBarColor.YELLOW;
             case NETHER -> BossEvent.BossBarColor.RED;
             case END -> BossEvent.BossBarColor.PURPLE;
+            case QUEST -> BossEvent.BossBarColor.PINK;
         };
     }
 
@@ -121,7 +124,7 @@ public final class QuestEvents {
     }
 
     /** Общий прогресс игрока: время, уровень, сколько заданий выполнено. */
-    private static CompoundTag stats(ServerPlayer player) {
+    static CompoundTag stats(ServerPlayer player) {
         CompoundTag root = player.getPersistentData();
         CompoundTag kept = root.getCompound(SAVE_KEY);
         root.put(SAVE_KEY, kept);
@@ -351,6 +354,7 @@ public final class QuestEvents {
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         if (!(event.player instanceof ServerPlayer player)) return;
+        if (Portals.PENDING.remove(player.getUUID())) Portals.travel(player);
         if (player.tickCount % 20 != 0) return;
         if (!survival(player)) {
             hideBar(player.getUUID());
