@@ -329,13 +329,12 @@ public final class QuestEvents {
         CompoundTag tag = data(player, quest.zone());
         tag.putString("last", quest.id());
         tag.remove("id");
-        // В мире заданий следующее задание выдаётся сразу
-        if (Zone.of(player) != Zone.QUEST) stats(player).putInt("pause", BREAK_TIME);
+        stats(player).putInt("pause", BREAK_TIME);
     }
 
     private static boolean plays(ServerPlayer player) {
         return survival(player) && stats(player).getInt("played") >= START_DELAY
-                && (Zone.of(player) == Zone.QUEST || stats(player).getInt("pause") <= 0);
+                && stats(player).getInt("pause") <= 0;
     }
 
     private static boolean survival(ServerPlayer player) {
@@ -380,7 +379,7 @@ public final class QuestEvents {
         applyHealth(player);
 
         int pause = stats(player).getInt("pause");
-        if (pause > 0 && Zone.of(player) != Zone.QUEST) {
+        if (pause > 0) {
             stats(player).putInt("pause", pause - 1);
             showBar(player, Component.literal(String.format("Перерыв: следующее задание через %d:%02d",
                     pause / 60, pause % 60)).withStyle(ChatFormatting.AQUA),
@@ -461,7 +460,7 @@ public final class QuestEvents {
                 return 1;
             }
             int pause = stats(player).getInt("pause");
-            if (pause > 0 && Zone.of(player) != Zone.QUEST) {
+            if (pause > 0) {
                 player.sendSystemMessage(Component.literal(String.format(
                         "Перерыв: следующее задание через %d:%02d. Выполнено: %d, провалено: %d, до потери сердец: %d",
                         pause / 60, pause % 60, stats(player).getInt("done"),
