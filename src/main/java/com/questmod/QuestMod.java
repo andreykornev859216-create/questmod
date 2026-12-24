@@ -31,5 +31,6 @@ public class QuestMod {
         MinecraftForge.EVENT_BUS.addListener(QuestEvents::onCommands);
         MinecraftForge.EVENT_BUS.addListener(QuestEvents::onClone);
         MinecraftForge.EVENT_BUS.addListener(QuestEvents::onLogout);
+        MinecraftForge.EVENT_BUS.addListener(QuestTools::onEntityJoin);
     }
 }

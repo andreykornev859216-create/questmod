@@ -86,9 +86,8 @@ public final class QuestEvents {
                 .append(Component.literal(zone.title + ": ").withStyle(ChatFormatting.AQUA))
                 .append(Component.literal(quest.text() + " ").withStyle(ChatFormatting.WHITE))
                 .append(Component.literal(progress + "/" + quest.goal()).withStyle(ChatFormatting.GREEN))
-                .append(Component.literal(seconds < 0 ? "  ∞"
-                                : String.format("  ⌛ %d:%02d", seconds / 60, seconds % 60))
-                        .withStyle(seconds >= 0 && seconds <= 60 ? ChatFormatting.RED : ChatFormatting.GRAY));
+                .append(Component.literal(String.format("  ⌛ %d:%02d", seconds / 60, seconds % 60))
+                        .withStyle(seconds <= 60 ? ChatFormatting.RED : ChatFormatting.GRAY));
     }
 
     // ---------- сохранение ----------
@@ -145,6 +144,7 @@ public final class QuestEvents {
         int found = 1;
         Inventory inventory = player.getInventory();
         for (int i = 0; i < inventory.getContainerSize(); i++) {
+            if (QuestTools.isQuestItem(inventory.getItem(i))) continue;
             Item item = inventory.getItem(i).getItem();
             if (DIAMOND_TOOLS.contains(item)) found = 3;
             else if (IRON_TOOLS.contains(item)) found = Math.max(found, 2);
@@ -195,8 +195,7 @@ public final class QuestEvents {
         tag.putInt("progress", 0);
         tag.putInt("seconds", quest.minutes() * 60);
         player.sendSystemMessage(Component.literal("Новое задание (" + zone.title + "): "
-                + quest.text() + " — " + quest.goal() + " шт."
-                + (zone == Zone.QUEST ? " без ограничения времени." : " за " + quest.minutes() + " мин."))
+                + quest.text() + " — " + quest.goal() + " шт. за " + quest.minutes() + " мин.")
                 .withStyle(ChatFormatting.GOLD));
         return quest;
     }
@@ -330,7 +329,8 @@ public final class QuestEvents {
         CompoundTag tag = data(player, quest.zone());
         tag.putString("last", quest.id());
         tag.remove("id");
-        stats(player).putInt("pause", BREAK_TIME);
+        // В мире заданий следующее задание выдаётся сразу
+        if (Zone.of(player) != Zone.QUEST) stats(player).putInt("pause", BREAK_TIME);
     }
 
     private static boolean plays(ServerPlayer player) {
@@ -349,12 +349,7 @@ public final class QuestEvents {
         tag.putInt("progress", progress);
         if (progress >= quest.goal()) {
             reward(player);
-            if (zone == Zone.QUEST) {
-                tag.putString("last", quest.id());
-                tag.remove("id");
-            } else {
-                startBreak(player, quest);
-            }
+            startBreak(player, quest);
         }
     }
 
@@ -365,6 +360,7 @@ public final class QuestEvents {
         if (!(event.player instanceof ServerPlayer player)) return;
         if (Portals.PENDING.remove(player.getUUID())) Portals.travel(player);
         if (player.tickCount % 20 != 0) return;
+        QuestTools.clean(player);
         if (!survival(player)) {
             hideBar(player.getUUID());
             return;
@@ -397,19 +393,13 @@ public final class QuestEvents {
         Zone zone = Zone.of(player);
         Quest quest = current(player, zone);
         CompoundTag tag = data(player, zone);
-        if (zone == Zone.QUEST) {
-            // Мир заданий: арена под задание, без таймера и перерывов
-            Arena.update(player, quest);
-            int done = tag.getInt("progress");
-            showBar(player, title(player, zone, quest, done, -1),
-                    done / (float) quest.goal(), color(zone), BossEvent.BossBarOverlay.NOTCHED_10);
-            return;
-        }
+        if (zone == Zone.QUEST) Arena.update(player, quest);
         int seconds = tag.getInt("seconds") - 1;
         tag.putInt("seconds", seconds);
         if (seconds <= 0) {
             punish(player);
             startBreak(player, quest);
+            QuestTools.clean(player);
             return;
         }
         int progress = tag.getInt("progress");
@@ -485,8 +475,7 @@ public final class QuestEvents {
             int seconds = tag.getInt("seconds");
             player.sendSystemMessage(Component.literal(zone.title + ": " + quest.text() + " "
                     + tag.getInt("progress") + "/" + quest.goal()
-                    + (zone == Zone.QUEST ? ", без ограничения времени"
-                    : ", осталось " + (seconds / 60) + " мин. " + (seconds % 60) + " сек.")));
+                    + ", осталось " + (seconds / 60) + " мин. " + (seconds % 60) + " сек."));
             player.sendSystemMessage(Component.literal("Уровень: " + levelName(level(player))
                     + ". Выполнено: " + stats(player).getInt("done")
                     + ", провалено: " + stats(player).getInt("failed")

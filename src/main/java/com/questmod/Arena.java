@@ -11,9 +11,6 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
@@ -42,7 +39,9 @@ public final class Arena {
         if (!quest.id().equals(stats.getString("arenaQuest"))) {
             stats.putString("arenaQuest", quest.id());
             build(level, center, quest);
-            giveSupplies(player, quest);
+            QuestTools.giveAll(player, quest, sample(quest));
+        } else {
+            QuestTools.restoreTools(player, quest, sample(quest));
         }
         if (player.tickCount % 60 == 0 && quest.type() == Quest.Type.MINE) fill(level, center, player, quest);
         if (quest.type() == Quest.Type.KILL || quest.type() == Quest.Type.BREED) spawn(level, center, quest);
@@ -102,7 +101,8 @@ public final class Arena {
     }
 
     /** Подбирает блок, который засчитывается в это задание. */
-    private static BlockState sample(Quest quest) {
+    static BlockState sample(Quest quest) {
+        if (quest.type() != Quest.Type.MINE) return null;
         for (Block block : BuiltInRegistries.BLOCK) {
             BlockState state = block instanceof CropBlock crop
                     ? crop.getStateForAge(crop.getMaxAge())
@@ -165,22 +165,5 @@ public final class Arena {
         if (type == EntityType.GHAST || type == EntityType.PHANTOM) pos = center.offset(x, 6, z);
         Entity entity = type.spawn(level, pos, MobSpawnType.MOB_SUMMONED);
         if (entity instanceof Mob mob) mob.setPersistenceRequired();
-    }
-
-    private static void giveSupplies(ServerPlayer player, Quest quest) {
-        if (quest.type() == Quest.Type.FISH) {
-            give(player, new ItemStack(Items.FISHING_ROD));
-        }
-        if (quest.type() == Quest.Type.BREED) {
-            Item food = Items.WHEAT;
-            if (quest.mob() == EntityType.PIG || quest.mob() == EntityType.RABBIT) food = Items.CARROT;
-            if (quest.mob() == EntityType.CHICKEN) food = Items.WHEAT_SEEDS;
-            give(player, new ItemStack(food, Math.min(64, quest.goal() * 2)));
-        }
-    }
-
-    private static void give(ServerPlayer player, ItemStack stack) {
-        player.getInventory().add(stack);
-        if (!stack.isEmpty()) player.drop(stack, false);
     }
 }
