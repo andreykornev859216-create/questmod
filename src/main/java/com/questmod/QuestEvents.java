@@ -86,8 +86,9 @@ public final class QuestEvents {
                 .append(Component.literal(zone.title + ": ").withStyle(ChatFormatting.AQUA))
                 .append(Component.literal(quest.text() + " ").withStyle(ChatFormatting.WHITE))
                 .append(Component.literal(progress + "/" + quest.goal()).withStyle(ChatFormatting.GREEN))
-                .append(Component.literal(String.format("  ⌛ %d:%02d", seconds / 60, seconds % 60))
-                        .withStyle(seconds <= 60 ? ChatFormatting.RED : ChatFormatting.GRAY));
+                .append(Component.literal(seconds < 0 ? "  ∞"
+                                : String.format("  ⌛ %d:%02d", seconds / 60, seconds % 60))
+                        .withStyle(seconds >= 0 && seconds <= 60 ? ChatFormatting.RED : ChatFormatting.GRAY));
     }
 
     // ---------- сохранение ----------
@@ -167,7 +168,8 @@ public final class QuestEvents {
         CompoundTag tag = data(player, zone);
         Quest quest = find(tag.getString("id"));
         boolean peaceful = player.level().getDifficulty() == Difficulty.PEACEFUL;
-        if (quest != null && quest.level() == level(player) && !(peaceful && isMonsterQuest(quest))) return quest;
+        if (quest != null && (zone == Zone.QUEST || quest.level() == level(player))
+                && !(peaceful && isMonsterQuest(quest))) return quest;
         String id = tag.getString("id");
         return assign(player, zone, id.isEmpty() ? tag.getString("last") : id);
     }
@@ -181,7 +183,7 @@ public final class QuestEvents {
         boolean peaceful = player.level().getDifficulty() == Difficulty.PEACEFUL;
         int level = level(player);
         List<Quest> suitable = Quests.ALL.stream()
-                .filter(q -> q.zone() == zone && q.level() == level)
+                .filter(q -> zone == Zone.QUEST || (q.zone() == zone && q.level() == level))
                 .filter(q -> !(peaceful && isMonsterQuest(q)))
                 .toList();
         List<Quest> fresh = suitable.stream().filter(q -> !q.id().equals(previous)).toList();
@@ -193,7 +195,8 @@ public final class QuestEvents {
         tag.putInt("progress", 0);
         tag.putInt("seconds", quest.minutes() * 60);
         player.sendSystemMessage(Component.literal("Новое задание (" + zone.title + "): "
-                + quest.text() + " — " + quest.goal() + " шт. за " + quest.minutes() + " мин.")
+                + quest.text() + " — " + quest.goal() + " шт."
+                + (zone == Zone.QUEST ? " без ограничения времени." : " за " + quest.minutes() + " мин."))
                 .withStyle(ChatFormatting.GOLD));
         return quest;
     }
@@ -332,7 +335,7 @@ public final class QuestEvents {
 
     private static boolean plays(ServerPlayer player) {
         return survival(player) && stats(player).getInt("played") >= START_DELAY
-                && stats(player).getInt("pause") <= 0;
+                && (Zone.of(player) == Zone.QUEST || stats(player).getInt("pause") <= 0);
     }
 
     private static boolean survival(ServerPlayer player) {
@@ -340,12 +343,18 @@ public final class QuestEvents {
     }
 
     private static void advance(ServerPlayer player, Quest quest) {
-        CompoundTag tag = data(player, quest.zone());
+        Zone zone = Zone.of(player);
+        CompoundTag tag = data(player, zone);
         int progress = tag.getInt("progress") + 1;
         tag.putInt("progress", progress);
         if (progress >= quest.goal()) {
             reward(player);
-            startBreak(player, quest);
+            if (zone == Zone.QUEST) {
+                tag.putString("last", quest.id());
+                tag.remove("id");
+            } else {
+                startBreak(player, quest);
+            }
         }
     }
 
@@ -375,7 +384,7 @@ public final class QuestEvents {
         applyHealth(player);
 
         int pause = stats(player).getInt("pause");
-        if (pause > 0) {
+        if (pause > 0 && Zone.of(player) != Zone.QUEST) {
             stats(player).putInt("pause", pause - 1);
             showBar(player, Component.literal(String.format("Перерыв: следующее задание через %d:%02d",
                     pause / 60, pause % 60)).withStyle(ChatFormatting.AQUA),
@@ -388,6 +397,14 @@ public final class QuestEvents {
         Zone zone = Zone.of(player);
         Quest quest = current(player, zone);
         CompoundTag tag = data(player, zone);
+        if (zone == Zone.QUEST) {
+            // Мир заданий: арена под задание, без таймера и перерывов
+            Arena.update(player, quest);
+            int done = tag.getInt("progress");
+            showBar(player, title(player, zone, quest, done, -1),
+                    done / (float) quest.goal(), color(zone), BossEvent.BossBarOverlay.NOTCHED_10);
+            return;
+        }
         int seconds = tag.getInt("seconds") - 1;
         tag.putInt("seconds", seconds);
         if (seconds <= 0) {
@@ -454,7 +471,7 @@ public final class QuestEvents {
                 return 1;
             }
             int pause = stats(player).getInt("pause");
-            if (pause > 0) {
+            if (pause > 0 && Zone.of(player) != Zone.QUEST) {
                 player.sendSystemMessage(Component.literal(String.format(
                         "Перерыв: следующее задание через %d:%02d. Выполнено: %d, провалено: %d, до потери сердец: %d",
                         pause / 60, pause % 60, stats(player).getInt("done"),
@@ -467,8 +484,9 @@ public final class QuestEvents {
             CompoundTag tag = data(player, zone);
             int seconds = tag.getInt("seconds");
             player.sendSystemMessage(Component.literal(zone.title + ": " + quest.text() + " "
-                    + tag.getInt("progress") + "/" + quest.goal() + ", осталось "
-                    + (seconds / 60) + " мин. " + (seconds % 60) + " сек."));
+                    + tag.getInt("progress") + "/" + quest.goal()
+                    + (zone == Zone.QUEST ? ", без ограничения времени"
+                    : ", осталось " + (seconds / 60) + " мин. " + (seconds % 60) + " сек.")));
             player.sendSystemMessage(Component.literal("Уровень: " + levelName(level(player))
                     + ". Выполнено: " + stats(player).getInt("done")
                     + ", провалено: " + stats(player).getInt("failed")

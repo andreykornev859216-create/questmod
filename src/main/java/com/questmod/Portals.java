@@ -114,6 +114,9 @@ public final class Portals {
         BlockPos arrival = new BlockPos(player.getBlockX(), FLOOR, player.getBlockZ());
         target.getChunk(arrival);
         buildReturnPortal(target, arrival);
+        data.putInt("arenaX", arrival.getX());
+        data.putInt("arenaZ", arrival.getZ());
+        data.remove("arenaQuest");
         player.teleportTo(target, arrival.getX() + 0.5, FLOOR, arrival.getZ() + 0.5, player.getYRot(), 0);
         player.sendSystemMessage(Component.literal("❄ Добро пожаловать в мир заданий! ❄"));
     }
